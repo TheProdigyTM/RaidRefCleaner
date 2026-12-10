@@ -8,14 +8,16 @@ using BepInEx.Logging;
 using EFT;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.Scripting;
 
 namespace RaidRefCleaner
 {
-    [BepInPlugin("com.devon.raidrefcleaner", "RaidRefCleaner", "1.9.7")]
+    [BepInPlugin("com.devon.raidrefcleaner", "RaidRefCleaner", "1.9.11")]
     public class RaidRefCleanerPlugin : BaseUnityPlugin
     {
         internal static RaidRefCleanerPlugin Instance;
         internal static ManualLogSource Log;
+        internal static GameWorld ActiveRaidWorld;
 
         // 1. Types scanned ONLY for direct EFT raid types (Player, IPlayer, BotOwner, GameWorld, EFT controllers)
         private static readonly string[] TargetTypeNames = new[]
@@ -55,7 +57,17 @@ namespace RaidRefCleaner
             "AmandsSense.Components.AmandsSenseClass.DeadPlayers",
             "AmandsSense.Components.AmandsSenseClass.SenseWorlds",
             "WTTArmoryClient.Plugin.<You>k__BackingField",
-            "RealismCommonLib.Plugin.PlayerStateInstance"
+            "WTTArmoryClient.Plugin.GameWorld",
+            "RealismCommonLib.Plugin.PlayerStateInstance",
+            "RealismCommonLib.Plugin.WeaponStateInstance",
+            "RealismCommonLib.Plugin.AimStateInstance",
+            "RealismCommonLib.Plugin.HealthStateInstance",
+            "RealismCommonLib.Plugin.HazardsStateInstance",
+            "RealismCommonLib.Plugin.GearStateInstance",
+            "RealismCommonLib.Plugin.FiringStateInstance",
+            "RealismCommonLib.Plugin.SkillStateInstance",
+            "RealismCommonLib.Plugin.ReloadStateInstance",
+            "DrakiaXYZ.BigBrain.Brains.BrainManager.ExcludedLayers"
         };
 
         private void Awake()
@@ -64,7 +76,7 @@ namespace RaidRefCleaner
             Log = Logger;
             var harmony = new Harmony("com.devon.raidrefcleaner");
             harmony.PatchAll();
-            Log.LogInfo("RaidRefCleaner 1.9.7 loaded and watching GameWorld teardown.");
+            Log.LogInfo("RaidRefCleaner 1.9.11 loaded and watching GameWorld teardown.");
         }
 
         internal void ScheduleDelayedScrub(float delaySeconds)
@@ -73,28 +85,71 @@ namespace RaidRefCleaner
             StartCoroutine(DelayedScrubRoutine(delaySeconds));
         }
 
-        private IEnumerator DelayedScrubRoutine(float delaySeconds)
+        internal void CancelPendingScrub(string reason)
         {
-            // Phase 1 (2s): Sever managed mod references + initial Mono GC sweep
-            yield return new WaitForSecondsRealtime(delaySeconds);
-            ScrubAllModReferences();
+            StopAllCoroutines();
+            Log.LogDebug($"[RaidRefCleaner] Cancelled pending scrub coroutine ({reason}).");
+        }
+
+        private static bool IsNewRaidActive()
+        {
+            return ActiveRaidWorld != null;
+        }
+
+        internal static bool IsHideoutWorld(GameWorld world)
+        {
+            if (world == null) return false;
+            return world.GetType().Name.IndexOf("Hideout", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static void RunSafeMonoGC()
+        {
+            if (GarbageCollector.GCMode != GarbageCollector.Mode.Enabled)
+            {
+                Log.LogDebug("[RaidRefCleaner] Skipped GC.Collect() because GarbageCollector.GCMode is not Enabled.");
+                return;
+            }
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
+        }
+
+        private IEnumerator DelayedScrubRoutine(float delaySeconds)
+        {
+            // Phase 1 (2s): Sever managed mod references + initial Mono GC sweep
+            yield return new WaitForSecondsRealtime(delaySeconds);
+            if (IsNewRaidActive())
+            {
+                Log.LogInfo("[RaidRefCleaner] Aborted Phase 1 scrub because a new GameWorld is active.");
+                yield break;
+            }
+
+            ScrubAllModReferences();
+            RunSafeMonoGC();
             Log.LogInfo("[RaidRefCleaner] Phase 1 reference scrub and Mono GC sweep complete.");
 
             // Phase 2 (15s total): Unload unreferenced Unity native assets after MainMenu UI settles
             yield return new WaitForSecondsRealtime(13.0f);
+            if (IsNewRaidActive())
+            {
+                Log.LogInfo("[RaidRefCleaner] Aborted Phase 2 unload because a new GameWorld is active.");
+                yield break;
+            }
+
             AsyncOperation unloadOp = Resources.UnloadUnusedAssets();
             if (unloadOp != null)
             {
                 yield return unloadOp;
             }
 
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
+            if (IsNewRaidActive())
+            {
+                Log.LogInfo("[RaidRefCleaner] Skipped Phase 2 post-unload GC because a new GameWorld became active.");
+                yield break;
+            }
+
+            RunSafeMonoGC();
             Log.LogInfo("[RaidRefCleaner] Phase 2 Resources.UnloadUnusedAssets() and final GC sweep complete.");
         }
 
@@ -531,12 +586,35 @@ namespace RaidRefCleaner
         }
     }
 
+    [HarmonyPatch(typeof(GameWorld), nameof(GameWorld.Awake))]
+    internal static class GameWorldAwakePatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(GameWorld __instance)
+        {
+            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance)) return;
+
+            RaidRefCleanerPlugin.ActiveRaidWorld = __instance;
+            if (RaidRefCleanerPlugin.Instance != null)
+            {
+                RaidRefCleanerPlugin.Instance.CancelPendingScrub("GameWorld.Awake");
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(GameWorld), nameof(GameWorld.OnDestroy))]
     internal static class GameWorldOnDestroyPatch
     {
         [HarmonyPostfix]
-        private static void Postfix()
+        private static void Postfix(GameWorld __instance)
         {
+            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance)) return;
+
+            if (RaidRefCleanerPlugin.ActiveRaidWorld == __instance)
+            {
+                RaidRefCleanerPlugin.ActiveRaidWorld = null;
+            }
+
             if (RaidRefCleanerPlugin.Instance != null)
             {
                 RaidRefCleanerPlugin.Instance.ScheduleDelayedScrub(2.0f);
