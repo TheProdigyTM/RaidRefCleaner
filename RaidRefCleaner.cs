@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Bootstrap;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using EFT;
 using HarmonyLib;
@@ -18,6 +19,7 @@ namespace RaidRefCleaner
         internal static RaidRefCleanerPlugin Instance;
         internal static ManualLogSource Log;
         internal static GameWorld ActiveRaidWorld;
+        internal static ConfigEntry<bool> ForceGarbageCollection;
 
         // 1. Types scanned ONLY for direct EFT raid types (Player, IPlayer, BotOwner, GameWorld, EFT controllers)
         private static readonly string[] TargetTypeNames = new[]
@@ -74,6 +76,10 @@ namespace RaidRefCleaner
         {
             Instance = this;
             Log = Logger;
+            ForceGarbageCollection = Config.Bind("Cleanup", "Force garbage collection", true,
+                "Run GC.Collect() after the reference scrub, then Resources.UnloadUnusedAssets() and another GC about 13 seconds later. " +
+                "On a large Mono heap each of these can freeze the game for a few seconds. " +
+                "When off, only the reference scrub runs and the game's own cleanup on the way back to the main menu frees the memory.");
             var harmony = new Harmony("com.devon.raidrefcleaner");
             harmony.PatchAll();
             Log.LogInfo("RaidRefCleaner 1.9.11 loaded and watching GameWorld teardown.");
@@ -102,6 +108,12 @@ namespace RaidRefCleaner
             return world.GetType().Name.IndexOf("Hideout", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        internal static bool IsNarrateWorld(GameWorld world)
+        {
+            if (world == null) return false;
+            return world.GetType().Name.IndexOf("Narrate", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private static void RunSafeMonoGC()
         {
             if (GarbageCollector.GCMode != GarbageCollector.Mode.Enabled)
@@ -126,6 +138,12 @@ namespace RaidRefCleaner
             }
 
             ScrubAllModReferences();
+            if (!ForceGarbageCollection.Value)
+            {
+                Log.LogInfo("[RaidRefCleaner] Phase 1 reference scrub complete (forced GC disabled).");
+                yield break;
+            }
+
             RunSafeMonoGC();
             Log.LogInfo("[RaidRefCleaner] Phase 1 reference scrub and Mono GC sweep complete.");
 
@@ -592,7 +610,7 @@ namespace RaidRefCleaner
         [HarmonyPostfix]
         private static void Postfix(GameWorld __instance)
         {
-            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance)) return;
+            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance) || RaidRefCleanerPlugin.IsNarrateWorld(__instance)) return;
 
             RaidRefCleanerPlugin.ActiveRaidWorld = __instance;
             if (RaidRefCleanerPlugin.Instance != null)
@@ -608,7 +626,7 @@ namespace RaidRefCleaner
         [HarmonyPostfix]
         private static void Postfix(GameWorld __instance)
         {
-            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance)) return;
+            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance) || RaidRefCleanerPlugin.IsNarrateWorld(__instance)) return;
 
             if (RaidRefCleanerPlugin.ActiveRaidWorld == __instance)
             {

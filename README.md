@@ -25,8 +25,10 @@ After `EFT.GameWorld.OnDestroy` (a Harmony postfix), it waits 2 seconds, then:
 1. **Phase 1:** Uses reflection to null or clear fields in a short list of mods that are still holding onto the finished raid (`GameWorld`, `Player`, `IPlayer`, `BotOwner`, and some EFT controllers). Then runs `GC.Collect()`.
 2. **Phase 2:** About 13 seconds later (once the main menu settles), runs `Resources.UnloadUnusedAssets()` and another GC.
 
+Both garbage collections and the asset unload can be turned off with **Force garbage collection** (section `Cleanup`, on by default). With it off, only the Phase 1 reference scrub runs and the game's own cleanup on the way back to the main menu (`Resources.UnloadUnusedAssets()` plus a forced collect) frees the memory.
+
 It only touches the targets listed below. Everything else is left alone.  
-It skips Hideout teardown, and it cancels the cleanup if a new raid or Hideout starts loading before it finishes.
+It skips Hideout and trader dialog (`NarrateGameWorld`) teardown, and it cancels the cleanup if a new raid or Hideout starts loading before it finishes.
 
 ---
 
