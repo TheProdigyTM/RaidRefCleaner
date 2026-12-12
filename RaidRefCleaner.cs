@@ -102,6 +102,12 @@ namespace RaidRefCleaner
             return world.GetType().Name.IndexOf("Hideout", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        internal static bool IsNarrateWorld(GameWorld world)
+        {
+            if (world == null) return false;
+            return world.GetType().Name.IndexOf("Narrate", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private static void RunSafeMonoGC()
         {
             if (GarbageCollector.GCMode != GarbageCollector.Mode.Enabled)
@@ -592,7 +598,7 @@ namespace RaidRefCleaner
         [HarmonyPostfix]
         private static void Postfix(GameWorld __instance)
         {
-            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance)) return;
+            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance) || RaidRefCleanerPlugin.IsNarrateWorld(__instance)) return;
 
             RaidRefCleanerPlugin.ActiveRaidWorld = __instance;
             if (RaidRefCleanerPlugin.Instance != null)
@@ -608,7 +614,7 @@ namespace RaidRefCleaner
         [HarmonyPostfix]
         private static void Postfix(GameWorld __instance)
         {
-            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance)) return;
+            if (RaidRefCleanerPlugin.IsHideoutWorld(__instance) || RaidRefCleanerPlugin.IsNarrateWorld(__instance)) return;
 
             if (RaidRefCleanerPlugin.ActiveRaidWorld == __instance)
             {

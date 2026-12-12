@@ -26,7 +26,7 @@ After `EFT.GameWorld.OnDestroy` (a Harmony postfix), it waits 2 seconds, then:
 2. **Phase 2:** About 13 seconds later (once the main menu settles), runs `Resources.UnloadUnusedAssets()` and another GC.
 
 It only touches the targets listed below. Everything else is left alone.  
-It skips Hideout teardown, and it cancels the cleanup if a new raid or Hideout starts loading before it finishes.
+It skips Hideout and trader dialog (`NarrateGameWorld`) teardown, and it cancels the cleanup if a new raid or Hideout starts loading before it finishes.
 
 ---
 
