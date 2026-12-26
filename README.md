@@ -118,9 +118,9 @@ If that’s a dealbreaker for you, totally understandable. I’d rather be upfro
 
 ---
 
-## Questions, bugs, ideas?
-Join the Goob's Workshop Discord: https://discord.gg/S4J2jrF7q2
-All my mods are free. Bug reports and requests are welcome there.
+## 💬 Join the Discord
+
+Found a bug? Got an idea? Want to yell at the bots? Come hang out in Goob's Workshop, where I take requests and break things on purpose: https://discord.gg/S4J2jrF7q2
 
 ## License
 MIT License — see `LICENSE` for details.
